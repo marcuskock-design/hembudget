@@ -1,7 +1,7 @@
 /* Hembudget – offline-först budgetapp med krypterad synk mellan telefoner. */
 'use strict';
 
-const APP_VERSION = '1.0.0';            // ändra även VERSION i sw.js vid ny release
+const APP_VERSION = '1.0.1';            // ändra även VERSION i sw.js vid ny release
 const MANADER = ['', 'Januari', 'Februari', 'Mars', 'April', 'Maj', 'Juni', 'Juli',
   'Augusti', 'September', 'Oktober', 'November', 'December'];
 const STANDARD_KATEGORIER = [
@@ -565,7 +565,7 @@ function visaQR(el, text) {
 let skanStream = null;
 function laddaJsQR() {
   if (window.jsQR) return Promise.resolve();
-  return new Promise((res, rej) => { const s = document.createElement('script'); s.src = 'lib/jsQR.js'; s.onload = res; s.onerror = rej; document.head.appendChild(s); });
+  return new Promise((res, rej) => { const s = document.createElement('script'); s.src = 'jsQR.js'; s.onload = res; s.onerror = rej; document.head.appendChild(s); });
 }
 async function startaSkanner() {
   const yta = $('#skannyta');

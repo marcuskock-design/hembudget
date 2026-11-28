@@ -1,12 +1,12 @@
 /* Service worker: gör appen offline och sköter uppdateringar.
    VID NY VERSION: ändra VERSION nedan (och APP_VERSION i app.js). */
-const VERSION = '1.0.0';
+const VERSION = '1.0.1';
 const CACHE = 'hembudget-' + VERSION;
 const FILER = [
   './', './index.html', './app.js', './styles.css', './config.js', './manifest.webmanifest',
-  './lib/qrcode.js', './lib/jsQR.js',
-  './icons/ikon-192.png', './icons/ikon-512.png', './icons/ikon-maskable-512.png',
-  './icons/apple-touch-icon.png', './icons/favicon.png',
+  './qrcode.js', './jsQR.js',
+  './ikon-192.png', './ikon-512.png', './ikon-maskable-512.png',
+  './apple-touch-icon.png', './favicon.png',
 ];
 
 self.addEventListener('install', e => {
