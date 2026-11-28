@@ -16,14 +16,17 @@
 </head>
 <body>
 <header id="topp">
-  <span id="titel">Hembudget</span>
+  <div id="rumval" role="tablist" aria-label="Välj del">
+    <button data-rum="p" role="tab"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/></svg>Privat</button>
+    <button data-rum="g" role="tab"><svg viewBox="0 0 24 24"><circle cx="8.5" cy="8.5" r="3.3"/><circle cx="16.5" cy="9.5" r="2.8"/><path d="M2 20c0-3.6 2.9-6 6.5-6s6.5 2.4 6.5 6M15 14.3c3.6-.4 7 1.6 7 5.7"/></svg>Gemensamt</button>
+  </div>
   <span id="synkstatus" title="Synkstatus"></span>
 </header>
 <div id="uppdatering" hidden>
   En ny version av appen finns. <button id="uppdatera-knapp">Uppdatera</button>
 </div>
 <main id="vy"><p class="dim">Laddar…</p></main>
-<button id="fab" aria-label="Ny utgift">+</button>
+<button id="fab" aria-label="Ny post">+</button>
 <nav id="flikar">
   <a href="#/oversikt" data-flik="oversikt"><span class="ik">◧</span>Översikt</a>
   <a href="#/utgifter" data-flik="utgifter"><span class="ik">≡</span>Utgifter</a>

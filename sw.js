@@ -1,6 +1,6 @@
 /* Service worker: gör appen offline och sköter uppdateringar.
    VID NY VERSION: ändra VERSION nedan (och APP_VERSION i app.js). */
-const VERSION = '1.0.2';
+const VERSION = '2.0.0';
 const CACHE = 'hembudget-' + VERSION;
 const FILER = [
   './', './index.html', './app.js', './styles.css', './config.js', './manifest.webmanifest',
