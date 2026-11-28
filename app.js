@@ -1,7 +1,7 @@
 /* Hembudget – offline-först budgetapp med krypterad synk mellan telefoner. */
 'use strict';
 
-const APP_VERSION = '1.0.1';            // ändra även VERSION i sw.js vid ny release
+const APP_VERSION = '1.0.2';            // ändra även VERSION i sw.js vid ny release
 const MANADER = ['', 'Januari', 'Februari', 'Mars', 'April', 'Maj', 'Juni', 'Juli',
   'Augusti', 'September', 'Oktober', 'November', 'December'];
 const STANDARD_KATEGORIER = [
