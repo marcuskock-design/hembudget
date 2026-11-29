@@ -258,3 +258,38 @@ html[data-tema="mork"] #toast { background:#e5e7eb; color:#111827; }
   padding:8px; border-radius:8px; border:1px solid var(--linje); margin-bottom:10px; }
 video#skanner { width:100%; border-radius:12px; background:#000; margin:10px 0; }
 @media (min-width:700px) { .rutnat { grid-template-columns:repeat(4,1fr); } }
+
+/* ---------- konton ---------- */
+.konton .konto-rad { display:grid; grid-template-columns:40px minmax(0,1fr) auto; gap:12px; align-items:center; padding:12px 0; border-bottom:1px solid var(--linje); }
+.konton .konto-rad:first-child { padding-top:2px; }
+.konton .konto-rad + p { margin-top:12px; }
+.konto-ikon { width:40px; height:40px; border-radius:12px; display:flex; align-items:center; justify-content:center; background:var(--kort2); color:var(--accent-g); }
+.konto-ikon.privat { color:var(--accent-p); }
+.konto-ikon svg { width:21px; height:21px; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; }
+.konto-info { min-width:0; display:flex; flex-direction:column; gap:4px; }
+.konto-namn { font-weight:650; font-size:16px; min-height:40px; display:flex; align-items:center; }
+.konto-rad.aktuellt .konto-ikon { box-shadow:inset 0 0 0 2px currentColor; }
+.namnbyte { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:8px; align-items:center; }
+.namnbyte input { min-height:40px !important; font-weight:600; width:100%; }
+.namnbyte .knapp { min-height:40px; padding:0 14px; }
+.ikonknapp { width:40px; height:40px; min-height:0 !important; padding:0; border-radius:12px; display:flex; align-items:center; justify-content:center; background:var(--kort2); border:none; }
+.ikonknapp svg { width:19px; height:19px; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
+.ikonplats { width:40px; height:40px; }
+
+/* ---------- 4.1: inkomster, konto-märken ---------- */
+.rum-tag { display:inline-block; margin-left:6px; padding:1px 7px; border-radius:8px; font-size:11px; font-weight:600;
+  background:var(--kort2); color:var(--dim); border:1px solid var(--linje); vertical-align:1px; }
+#rumval .ny-rum { flex:0 0 auto; color:#e2e8f0; font-size:18px; padding:6px 12px; gap:6px; }
+#rumval .ny-rum span { font-size:13px; font-weight:600; }
+.ovrig-rad { display:flex; justify-content:space-between; align-items:center; margin-top:8px; padding:9px 12px; border-radius:12px;
+  background:var(--kort2); color:var(--text); text-decoration:none; font-size:14px; }
+.lon-notis a { display:inline-block; margin-top:4px; }
+#flikar a { font-size:10.5px; }
+.mottagare { margin:8px 0 4px; }
+.mottagare .etikett { font-size:13px; color:var(--dim); display:block; margin-bottom:6px; }
+.chips { display:flex; flex-wrap:wrap; gap:8px; }
+.chip { display:inline-flex; margin:0; }
+.chip input { position:absolute; opacity:0; pointer-events:none; }
+.chip span { padding:8px 12px; border-radius:20px; border:1px solid var(--falt-kant); background:var(--kort); color:var(--text); font-size:14px; }
+.chip input:checked + span { background:var(--accent); border-color:var(--accent); color:#fff; }
+.chip small { opacity:.75; }

@@ -1,6 +1,6 @@
 /* Service worker: gör appen offline, sköter uppdateringar och visar push-notiser.
    VID NY VERSION: ändra VERSION nedan (och APP_VERSION i app.js). */
-const VERSION = '4.0.0';
+const VERSION = '4.2.0';
 const CACHE = 'hembudget-' + VERSION;
 const FILER = [
   './', './index.html', './app.js', './styles.css', './config.js', './manifest.webmanifest',
@@ -43,13 +43,27 @@ function lasMeta(nyckel) {
     };
   });
 }
+/* Notiser som en annan medlem schemalagt är krypterade med det delade kontots nyckel. */
+const b64d = t => Uint8Array.from(atob(t.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((t.length + 3) % 4)), c => c.charCodeAt(0));
+async function dekrypteraNotis(d) {
+  const h = await lasMeta(d.k === 'g' ? 'hushall' : 'hushall:' + d.k); if (!h) return null;
+  const te = new TextEncoder();
+  const master = await crypto.subtle.importKey('raw', b64d(h.nyckel), 'HKDF', false, ['deriveKey']);
+  const nyckel = await crypto.subtle.deriveKey({ name: 'HKDF', hash: 'SHA-256', salt: te.encode('hembudget-v1'), info: te.encode('enc') }, master, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
+  const b = b64d(d.c);
+  return JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b.slice(0, 12) }, nyckel, b.slice(12))));
+}
 self.addEventListener('push', e => {
   let data = {};
   try { data = e.data ? e.data.json() : {}; } catch { data = {}; }
   e.waitUntil((async () => {
     let titel = 'Hembudget', text = 'Du har en påminnelse i Hembudget.';
     if (data.id === 'test') { titel = 'Hembudget'; text = 'Notiser fungerar! 🎉'; }
-    else { const n = ((await lasMeta('notiser')) || []).find(x => x.id === data.id); if (n) { titel = n.titel; text = n.text; } }
+    else {
+      const n = ((await lasMeta('notiser')) || []).find(x => x.id === data.id);
+      if (n) { titel = n.titel; text = n.text; }
+      else if (data.data) { try { const x = await dekrypteraNotis(data.data); if (x) { titel = x.titel; text = x.text; } } catch { /* visa standardtext */ } }
+    }
     await self.registration.showNotification(titel, { body: text, icon: 'ikon-192.png', badge: 'ikon-192.png', tag: data.id || 'hembudget', data: { url: './#/utgifter' } });
   })());
 });

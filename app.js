@@ -2,18 +2,19 @@
    gemensam del (krypterad synk mellan telefoner), notiser och gemensamma potter. */
 'use strict';
 
-const APP_VERSION = '4.0.0';            // ändra även VERSION i sw.js vid ny release
+const APP_VERSION = '4.2.0';            // ändra även VERSION i sw.js vid ny release
 const MANADER = ['', 'Januari', 'Februari', 'Mars', 'April', 'Maj', 'Juni', 'Juli',
   'Augusti', 'September', 'Oktober', 'November', 'December'];
 const MAN_KORT = ['', 'jan', 'feb', 'mar', 'apr', 'maj', 'jun', 'jul', 'aug', 'sep', 'okt', 'nov', 'dec'];
-const TYPER = { insattning: 'Insättning', fast: 'Fast utgift', rorlig: 'Rörlig utgift', sparande: 'Sparande', pott: 'Gemensam pott' };
+const TYPER = { insattning: 'Insättning', fast: 'Fast utgift', rorlig: 'Rörlig utgift', sparande: 'Sparande', pott: 'Gemensam pott', inkomst: 'Övrig inkomst' };
 const STANDARD = {
   g: [['Boende', 'fast'], ['Mat', 'rorlig'], ['Transport', 'rorlig'], ['Försäkringar', 'fast'], ['Abonnemang', 'fast'],
     ['Nöje & restaurang', 'rorlig'], ['Kläder', 'rorlig'], ['Hälsa', 'rorlig'], ['Övrigt', 'rorlig'],
     ['Sparande', 'sparande'], ['Buffert årskostnader', 'sparande'], ['Hushållskassan', 'insattning', true],
     ['Gemensamt sparande', 'pott'], ['Gemensam semester', 'pott']],
   p: [['Mat', 'rorlig'], ['Bränsle & transport', 'rorlig'], ['Läkemedel & hälsa', 'rorlig'], ['Resa & semester', 'rorlig'],
-    ['Nöje', 'rorlig'], ['Kläder', 'rorlig'], ['Abonnemang', 'fast'], ['Övrigt', 'rorlig'], ['Sparkonto', 'sparande']],
+    ['Nöje', 'rorlig'], ['Kläder', 'rorlig'], ['Abonnemang', 'fast'], ['Övrigt', 'rorlig'], ['Sparkonto', 'sparande'],
+    ['Barnbidrag', 'inkomst'], ['Försäljning', 'inkomst'], ['Återbetalning & Swish', 'inkomst'], ['Övrig inkomst', 'inkomst']],
   x: [['Insättning', 'insattning'], ['Fasta kostnader', 'fast'], ['Mat', 'rorlig'], ['Övrigt', 'rorlig'], ['Sparande', 'sparande']],
 };
 const V0 = '0000000000000-0';
@@ -60,21 +61,23 @@ function toast(msg) {
 let R = 'p';
 const RID = /^(p:)?x([a-z0-9]{6}):/;
 const rumAv = id => { const m = id.match(RID); return m ? m[2] : id.startsWith('p:') ? 'p' : 'g'; };
-const egnaRum = () => { const out = []; for (const x of Store.recs.values()) if (x.t === 'rum' && !x.del && x.id.startsWith('p:rum:')) out.push({ id: x.id.slice(6), ...x.d }); return out.sort((a, b) => (a.skapad || 0) - (b.skapad || 0)); };
+const egnaRum = () => { const out = []; for (const x of Store.recs.values()) if (x.t === 'rum' && !x.del && x.id.startsWith('p:rum:') && x.id !== 'p:rum:g') out.push({ id: x.id.slice(6), ...x.d }); return out.sort((a, b) => (a.skapad || 0) - (b.skapad || 0)); };
 const rumInfo = r => r === 'p' ? { id: 'p', delad: false, typ: 'privat' } : r === 'g' ? { id: 'g', delad: true, typ: 'delat' } : (egnaRum().find(x => x.id === r) || { id: r, delad: false });
 const P = (r = R) => r === 'p' ? 'p:' : r === 'g' ? '' : (rumInfo(r).delad ? `x${r}:` : `p:x${r}:`);
-const arDelat = (r = R) => r === 'g' || (r !== 'p' && rumInfo(r).delad);
+const arDelat = (r = R) => r === 'g' || (r !== 'p' && !!rumInfo(r).delad);
 const rumNamn = r => {
   if (r === 'p') return 'Privat';
   if (r === 'g') { const x = Store.get('inst:kontonamn'); return (x && x.varde) || 'Gemensamt'; }
   const x = Store.get(P(r) + 'inst:kontonamn'); return (x && x.varde) || rumInfo(r).namn || 'Konto';
 };
-const allaRum = () => ['p', 'g', ...egnaRum().map(x => x.id)];
+const harG = () => !!Store.get('p:rum:g');            // det ursprungliga gemensamma kontot (bara för de som redan använder det)
+const allaRum = () => ['p', ...(harG() ? ['g'] : []), ...egnaRum().map(x => x.id)];
+const deladeRum = () => allaRum().filter(arDelat);
 const STD_TYP = {}; for (const r of ['g', 'p']) for (const [namn, typ] of STANDARD[r]) STD_TYP[(r === 'p' ? 'p:' : '') + 'kat:' + slug(namn)] = typ;
 /** Version 1 hade bara 'utgift' – standardkategorier får sin nya typ, övriga blir rörliga. */
 const normTyp = (t, id) => t === 'utgift' ? (STD_TYP[id] || 'rorlig') : (t || 'rorlig');
 function standardKategorier(r) {
-  const lista = r === 'p' ? STANDARD.p : r === 'g' ? STANDARD.g : STANDARD.x;
+  const lista = r === 'p' ? STANDARD.p : arDelat(r) ? STANDARD.g : STANDARD.x;
   return lista.map(([namn, typ, lankad]) => ({ id: P(r) + 'kat:' + slug(namn), t: 'kat', d: { namn, typ, budget: 0, lankad: !!lankad }, v: V0, del: 0, dirty: 0 }));
 }
 
@@ -155,27 +158,29 @@ const Store = {
 const profilnamn = () => Store.inst('namn', 'Jag', 'p');
 /** Gemensam kategori som kan väljas privat: länkad insättning eller pott. */
 const arLank = kat => {
-  const k = kat && rumAv(kat) === 'g' ? Store.get(kat) : null; if (!k) return false;
+  const r = kat ? rumAv(kat) : 'p'; const k = r !== 'p' && arDelat(r) && allaRum().includes(r) ? Store.get(kat) : null; if (!k) return false;
   const t = normTyp(k.typ, k.id); return (t === 'insattning' && !!k.lankad) || t === 'pott';
 };
-const arPott = kat => { const k = kat && rumAv(kat) === 'g' ? Store.get(kat) : null; return !!(k && normTyp(k.typ, k.id) === 'pott'); };
+const arPott = kat => arLank(kat) && normTyp(Store.get(kat).typ, kat) === 'pott';
+/** Inkomst ur kontots perspektiv: övrig inkomst eller insättning (länkade insättningar är utgifter från privat). */
+const arIntakt = k => k.typ === 'inkomst' || (k.typ === 'insattning' && R !== 'p');
 function speglingar(recs) {
   const ut = [];
   for (const r of recs) {
     if (!r.id.startsWith('p:tx:')) continue;
-    const mid = 'tx:lank:' + r.id.slice(5), finns = Store.recs.get(mid);
-    if (!r.del && arLank(r.d.kat)) {
-      ut.push(Store.ny(mid, 'tx', { datum: r.d.datum, belopp: r.d.belopp, kat: r.d.kat, text: r.d.text || (arPott(r.d.kat) ? 'Till potten' : 'Insättning'),
+    const suffix = r.id.slice(5), mal = !r.del && arLank(r.d.kat) ? rumAv(r.d.kat) : null;
+    for (const rr of deladeRum()) {
+      const mid = P(rr) + 'tx:lank:' + suffix, finns = Store.recs.get(mid);
+      if (rr === mal) ut.push(Store.ny(mid, 'tx', { datum: r.d.datum, belopp: r.d.belopp, kat: r.d.kat, text: r.d.text || (arPott(r.d.kat) ? 'Till potten' : 'Insättning'),
         fran: profilnamn(), franDev: Store.dev, lank: true, fast: null }));
-    } else if (finns && !finns.del) {
-      ut.push({ ...finns, d: {}, v: Store.nyV(), del: 1, dirty: 1 });
+      else if (finns && !finns.del) ut.push({ ...finns, d: {}, v: Store.nyV(), del: 1, dirty: 1 });
     }
   }
   return ut;
 }
 /** Hushållets medlemmar (registreras när man anger namn eller går med). */
 function medlemmar(r = R) {
-  if (r === 'p') r = 'g';
+  if (r === 'p') r = deladeRum()[0] || 'p';
   const m = Store.alla('medlem', r).filter(x => x.namn);
   if (!m.some(x => x.dev === Store.dev)) m.push({ id: P(r) + 'medlem:' + Store.dev, dev: Store.dev, namn: profilnamn() });
   return m.sort((a, b) => (a.dev === Store.dev ? -1 : b.dev === Store.dev ? 1 : a.namn.localeCompare(b.namn, 'sv')));
@@ -185,11 +190,13 @@ async function registreraMedlem() {
   for (const r of allaRum().filter(arDelat)) {
     if (!Store.meta[kanalMeta(r)]) continue;
     const id = P(r) + 'medlem:' + Store.dev, m = Store.get(id), namn = profilnamn();
-    if (!m || m.namn !== namn) await Store.spara('medlem', id, { namn, dev: Store.dev });
+    // pushDev + deltok gör att andra medlemmar kan schemalägga notiser åt den här telefonen (krypterat i kontot)
+    const push = Store.meta.push && Notiser.paslagen() ? { pushDev: Store.meta.push.dev, deltok: Store.meta.push.deltok || null } : { pushDev: null, deltok: null };
+    if (!m || m.namn !== namn || (m.pushDev || null) !== push.pushDev || (m.deltok || null) !== push.deltok) await Store.spara('medlem', id, { namn, dev: Store.dev, ...push });
   }
 }
 const planKat = (x, r = 'g') => x.kat || (r === 'g' ? 'kat:hushallskassan' : P(r) + 'kat:insattning');
-const planForMig = kat => Store.alla('plan', 'g').filter(x => planKat(x) === kat && (x.vem === Store.dev || x.vem === profilnamn())).reduce((a, x) => a + x.belopp, 0);
+const planForMig = kat => Store.alla('plan', rumAv(kat)).filter(x => planKat(x) === kat && (x.vem === Store.dev || x.vem === profilnamn())).reduce((a, x) => a + x.belopp, 0);
 
 // ---------------------------------------------------------------- budgetlogik
 const lonedag = (r = R) => Number(Store.inst('lonedag', 25, r));
@@ -287,10 +294,10 @@ function sammanstall(p, r = R, antal = 1) {
   const perioder = Array.from({ length: antal }, (_, i) => flytta(p, -i));
   const tx = perioder.flatMap(x => transaktioner(x, r));
   const summa = {}; tx.forEach(t => summa[t.kat] = (summa[t.kat] || 0) + t.belopp);
-  const g = { insattning: 0, fast: 0, rorlig: 0, sparande: 0, gemensamt: 0, pott: 0 };
+  const g = { insattning: 0, fast: 0, rorlig: 0, sparande: 0, gemensamt: 0, pott: 0, inkomst: 0 };
   for (const [kat, v] of Object.entries(summa)) {
     const k = katInfo(kat);
-    const hink = r === 'p' && k.lank ? (k.typ === 'pott' ? 'pott' : 'gemensamt') : k.typ;
+    const hink = r === 'p' && rumAv(kat) !== 'p' ? (k.typ === 'pott' ? 'pott' : 'gemensamt') : k.typ;   // privat: allt till delade konton är utgift
     g[hink] = (g[hink] || 0) + v;
   }
   let plan = 0, inkomst = 0, avvik = null;
@@ -298,37 +305,44 @@ function sammanstall(p, r = R, antal = 1) {
     const pl = planeradInkomst(x, r); plan += pl;
     if (r === 'p') { const a = Store.get('p:avvik:' + x); if (a && antal === 1) avvik = a; inkomst += a ? a.belopp : pl; }
   }
+  const lon = inkomst;
+  if (r === 'p') inkomst += g.inkomst;          // övriga inkomster utöver lönen
   let beraknad = false;
   if (r !== 'p') {
-    inkomst = g.insattning;
+    inkomst = g.insattning + g.inkomst;
     if (!inkomst && periodIntervall(perioder[0], r)[0] > idag()) { inkomst = plan; beraknad = true; }   // framtid: planerat
   }
   const utgifter = g.fast + g.rorlig;
   const ut = r === 'p' ? g.gemensamt + g.pott : 0;
   const rader = kategorier(r).map(k => ({ ...k, summa: summa[k.id] || 0, budget: (k.budget || 0) * antal }));
   const [start] = periodIntervall(perioder[perioder.length - 1], r), [, slut] = periodIntervall(p, r);
-  return { period: p, start, slut, antal, plan, inkomst, avvik, beraknad: beraknad || (r === 'p' && !avvik), ...g, utgifter, summa, rader, tx,
+  return { period: p, start, slut, antal, plan, inkomst, lon, ovrigt: g.inkomst, avvik, beraknad: beraknad || (r === 'p' && !avvik), ...g, utgifter, summa, rader, tx,
     kvar: inkomst - utgifter - g.sparande - ut, sparat: inkomst - utgifter - ut,
     budget: rader.filter(k => k.typ === 'fast' || k.typ === 'rorlig').reduce((a, k) => a + k.budget, 0) };
 }
 const katNamn = id => katInfo(id).namn;
 function kategorier(r = R) {
   const egna = Store.alla('kat', r).map(k => ({ ...k, typ: normTyp(k.typ, k.id), lank: false }))
-    .filter(k => r === 'g' || k.typ !== 'pott');
-  const lankar = r === 'p' ? Store.alla('kat', 'g').filter(k => arLank(k.id)).map(k => ({ ...k, typ: normTyp(k.typ, k.id), lank: true })) : [];
-  const ordning = { rorlig: 0, fast: 1, sparande: 2, insattning: 3, pott: 4 };
+    .filter(k => arDelat(r) || k.typ !== 'pott');
+  const lankar = r === 'p' ? deladeRum().flatMap(rr => Store.alla('kat', rr).filter(k => arLank(k.id)).map(k => ({ ...k, typ: normTyp(k.typ, k.id), lank: true, rum: rr }))) : [];
+  const ordning = { rorlig: 0, fast: 1, sparande: 2, inkomst: 3, insattning: 4, pott: 5 };
   return [...egna, ...lankar].sort((a, b) => (ordning[a.typ] - ordning[b.typ]) || a.namn.localeCompare(b.namn, 'sv'));
 }
 function katOptions(valt, r = R, filter = () => true) {
-  const grupper = {};
-  kategorier(r).filter(filter).forEach(k => (grupper[k.lank ? (k.typ === 'pott' ? 'lpott' : 'lank') : k.typ] ||= []).push(k));
-  const rubrik = { rorlig: 'Rörliga utgifter', fast: 'Fasta utgifter', sparande: 'Sparande', insattning: 'Insättningar', pott: 'Gemensamma potter (info)',
-    lank: '🔗 Till gemensamma kontot', lpott: '🔗 Till gemensam pott' };
-  const ordn = ['rorlig', 'fast', 'sparande', 'insattning', 'pott', 'lank', 'lpott'];
-  return ordn.filter(g => grupper[g]).map(g => `<optgroup label="${rubrik[g]}">${grupper[g].map(k =>
+  const grupper = {}, ordn = ['rorlig', 'fast', 'sparande', 'inkomst', 'insattning', 'pott'];
+  const rubrik = { rorlig: 'Rörliga utgifter', fast: 'Fasta utgifter', sparande: 'Sparande', inkomst: 'Övriga inkomster', insattning: 'Insättningar', pott: 'Gemensamma potter (info)' };
+  kategorier(r).filter(filter).forEach(k => {
+    const g = k.lank ? (k.typ === 'pott' ? 'lpott:' : 'lank:') + rumAv(k.id) : k.typ;
+    if (k.lank && !ordn.includes(g)) { ordn.push(g); rubrik[g] = (k.typ === 'pott' ? '🔗 Pott i ' : '🔗 Till ') + rumNamn(rumAv(k.id)); }
+    (grupper[g] ||= []).push(k);
+  });
+  const bas = ordn.filter(g => !g.includes(':')), lank = ordn.filter(g => g.includes(':'))
+    .sort((x, y) => (allaRum().indexOf(x.split(':')[1]) - allaRum().indexOf(y.split(':')[1])) || (x < y ? -1 : 1));
+  ordn.splice(0, ordn.length, ...bas, ...lank);
+  return ordn.filter(g => grupper[g]).map(g => `<optgroup label="${esc(rubrik[g])}">${grupper[g].map(k =>
     `<option value="${k.id}" data-typ="${k.typ}" ${k.id === valt ? 'selected' : ''}>${k.lank ? '🔗 ' : ''}${esc(k.namn)}</option>`).join('')}</optgroup>`).join('');
 }
-const katEtikett = k => `${esc(k.namn)}${k.typ === 'pott' ? POTT : k.lank ? LANK : ''}`;
+const katEtikett = k => `${esc(k.namn)}${k.typ === 'pott' ? POTT : k.lank ? LANK : ''}${k.lank && R === 'p' ? `<span class="rum-tag">${esc(rumNamn(rumAv(k.id)))}</span>` : ''}`;
 
 /** Manuella betalningar som inte är markerade som betalda. */
 const attBetala = (r = R) => Store.alla('tx', r).filter(t => t.kommande && !t.betald).sort((a, b) => a.datum < b.datum ? -1 : 1);
@@ -418,7 +432,7 @@ function statusSegment(s) {
   const segs = [{ namn: 'Fasta utgifter', v: s.fast, farg: farg(0) }, { namn: 'Rörliga utgifter', v: s.rorlig, farg: farg(1) },
     { namn: 'Sparande', v: s.sparande, farg: farg(2) }];
   if (R === 'p') {
-    segs.push({ namn: 'Till gemensamt', html: 'Till gemensamt ' + LANK, v: s.gemensamt, farg: farg(3) });
+    segs.push({ namn: 'Till delade konton', html: 'Till delade konton ' + LANK, v: s.gemensamt, farg: farg(3) });
     segs.push({ namn: 'Till potter', html: 'Till gemensamma potter ' + POTT, v: s.pott, farg: farg(4) });
   }
   segs.push({ namn: 'Kvar', v: Math.max(0, s.kvar), farg: neutral() });
@@ -446,13 +460,13 @@ function uppdateraKort() {
 /** Privat: önskade insättningar från gemensamt som inte lagts in som återkommande. */
 function onskadeKort() {
   if (R !== 'p') return '';
-  const planer = Store.alla('plan', 'g').filter(x => x.vem === Store.dev || x.vem === profilnamn());
+  const planer = deladeRum().flatMap(rr => Store.alla('plan', rr).map(x => ({ ...x, kat: planKat(x, rr) }))).filter(x => x.vem === Store.dev || x.vem === profilnamn());
   const saknas = planer.filter(x => arLank(planKat(x)) && !Store.alla('fast', 'p').some(f => f.aktiv && f.kat === planKat(x) && !f.antal));
   if (!saknas.length) return '';
   return `<div class="kort onskad-kort"><h2>${LANK} Önskade insättningar</h2>${saknas.map(x => `<div class="onskad-rad">
     <span>${katEtikett(katInfo(planKat(x)))}<br><b>${kr(x.belopp)}</b><span class="dim liten-text"> /mån</span></span>
     <button class="knapp sek" data-act="lagg-in-plan" data-kat="${planKat(x)}" data-belopp="${x.belopp}">Lägg in</button></div>`).join('')}
-    <p class="dim liten-text">Önskat i det gemensamma kontot. Lägg in som återkommande så skickas insättningen automatiskt varje månad.</p></div>`;
+    <p class="dim liten-text">Önskat i ett delat konto. Lägg in som återkommande så skickas insättningen automatiskt varje månad.</p></div>`;
 }
 /** Gemensamt: insättningar per person denna månad. */
 function personKort(s) {
@@ -471,14 +485,14 @@ function personKort(s) {
 }
 /** Gemensamt: potter (gemensamt sparande, semester) – bara information, räknas inte i kontot. */
 function potterKort(s) {
-  const potter = kategorier('g').filter(k => k.typ === 'pott'); if (!potter.length) return '';
-  const allaTx = Store.alla('tx', 'g');
+  const potter = kategorier(R).filter(k => k.typ === 'pott'); if (!potter.length) return '';
+  const allaTx = Store.alla('tx', R);
   return `<div class="kort potter-kort"><h2>Gemensamma potter ${POTT}</h2>
     <p class="dim liten-text">Länkas från era privata delar. Räknas inte in i det gemensamma kontot – visas som information.</p>
     ${potter.map(k => {
       const tx = allaTx.filter(t => t.kat === k.id), tot = tx.reduce((a, t) => a + t.belopp, 0);
       const man = s.tx.filter(t => t.kat === k.id).reduce((a, t) => a + t.belopp, 0);
-      const plan = Store.alla('plan', 'g').filter(x => planKat(x) === k.id).reduce((a, x) => a + x.belopp, 0);
+      const plan = Store.alla('plan', R).filter(x => planKat(x, R) === k.id).reduce((a, x) => a + x.belopp, 0);
       const per = {}; tx.forEach(t => { const n = t.fran || 'Övrigt'; per[n] = (per[n] || 0) + t.belopp; });
       return `<div class="pott"><div class="pott-topp"><span>${esc(k.namn)}</span><b>${kr(tot)}</b></div>
         <div class="dim liten-text">Denna månad ${kr(man)}${plan ? ` · planerat ${kr(plan)}/mån` : ''}</div>
@@ -502,11 +516,12 @@ Vyer.oversikt = async () => {
     ${donut('status', statusSegment(s), total, s.kvar < 0 ? 'Över budget' : 'Kvar', kr(s.kvar), `av ${kr(s.inkomst)}`, s.kvar < 0)}
     ${R === 'p' ? `<div class="lon-rad"><div><span class="dim liten-text">Beräknad lön</span><b>${kr(s.plan)}</b></div>
       <div><span class="dim liten-text">Aktuell lön</span>${s.avvik ? `<b>${kr(s.avvik.belopp)}</b>${s.avvik.kommentar ? `<small>${esc(s.avvik.kommentar)}</small>` : ''}` : '<b class="dim">ej angiven</b><small>beräknad används</small>'}</div>
-      <button class="knapp sek" data-act="aktuell-lon" data-period="${p}">${s.avvik ? 'Ändra' : 'Ange'}</button></div>` : ''}
+      <button class="knapp sek" data-act="aktuell-lon" data-period="${p}">${s.avvik ? 'Ändra' : 'Ange'}</button></div>
+      ${s.ovrigt ? `<a class="ovrig-rad" href="#/inkomster"><span>+ Övriga inkomster</span><b class="pos">${kr(s.ovrigt)}</b></a>` : ''}` : ''}
     ${R !== 'p' && s.plan ? `<p class="dim liten-text">${s.beraknad ? 'Beräknat utifrån planerade insättningar' : `Planerade insättningar ${kr(s.plan)} · inkommet ${kr(s.inkomst)} (${pct(s.inkomst, s.plan)} %)`}.</p>` : ''}
   </div>`;
   if (arDelat(R)) html += personKort(s);
-  if (R === 'g') html += potterKort(s);
+  if (arDelat(R)) html += potterKort(s);
   if (sparmal() > 0 && s.inkomst > 0 && s.sparat < sparmal()) html += `<div class="notis varning">Sparandet (${kr(s.sparat)}) ligger under målet ${kr(sparmal())} denna månad.</div>`;
   html += `<div class="kort graf-kort" id="summerat">${summeratKort(p)}</div>`;
   html += `<div class="kort"><h2>Per kategori</h2><table class="lista-tabell">`;
@@ -552,42 +567,49 @@ function summeratInnehall(p) {
     <div class="mini-rad"><span>${R === 'p' ? 'Inkomst' : 'Insättningar'} <b>${kr(s.inkomst)}</b></span><span>Sparat <b class="${s.sparat < 0 ? 'neg' : 'pos'}">${kr(s.sparat)}</b></span></div>`;
 }
 
-Vyer.utgifter = async () => {
-  const p = valdPeriod();
+/** Gemensam listvy för Utgifter och Inkomster. */
+async function listaVy(lage) {
+  const ink = lage === 'inkomst', p = valdPeriod();
   await bokforAlla(p);
-  const rader = transaktioner(p).sort((a, b) => a.datum === b.datum ? 0 : a.datum < b.datum ? 1 : -1);
-  const arIns = k => k.typ === 'insattning' && !(R === 'p' && k.lank);    // privat: överföring till gemensamt är pengar ut
-  const ut = rader.filter(t => !arIns(katInfo(t.kat)) && !(R === 'g' && katInfo(t.kat).typ === 'pott')).reduce((a, t) => a + t.belopp, 0);
-  const ins = rader.filter(t => arIns(katInfo(t.kat))).reduce((a, t) => a + t.belopp, 0);
-  const serier = Store.alla('fast').sort((a, b) => (b.aktiv - a.aktiv) || (a.dragdag - b.dragdag));
+  const hor = t => arIntakt(katInfo(t.kat)) === ink && !(arDelat(R) && katInfo(t.kat).typ === 'pott' && !ink);
+  const alla = transaktioner(p), rader = alla.filter(hor).sort((a, b) => a.datum === b.datum ? 0 : a.datum < b.datum ? 1 : -1);
+  const summa = rader.reduce((a, t) => a + t.belopp, 0);
+  const serier = Store.alla('fast').filter(f => arIntakt(katInfo(f.kat)) === ink).sort((a, b) => (b.aktiv - a.aktiv) || (String(a.dragdag).localeCompare(String(b.dragdag), 'sv', { numeric: true })));
   const perManad = serier.filter(f => f.aktiv && serieGaller(f, aktuellPeriod(), R)).reduce((a, f) => a + manadskostnad(f), 0);
-  let lankat = '';
-  if (R === 'p') {
-    const l = {}; rader.filter(t => katInfo(t.kat).lank).forEach(t => l[t.kat] = (l[t.kat] || 0) + t.belopp);
-    if (Object.keys(l).length) lankat = `<div class="kort lankat-kort"><h2>${LANK} Länkat till gemensamt denna månad</h2><div class="pott-per">
+  const s = sammanstall(p);
+  let topp = '';
+  if (ink && R === 'p') topp = `<div class="notis lon-notis"><b>Lönen skrivs inte in här.</b> Den räknas med automatiskt – beräknad lön ${kr(s.plan)}${s.avvik ? `, aktuell ${kr(s.avvik.belopp)}` : ''}.
+    <a href="#/inkomst">Gå till Lön &amp; aktuell lön →</a></div>`;
+  if (!ink && R === 'p') {
+    const l = {}; alla.filter(t => katInfo(t.kat).lank).forEach(t => l[t.kat] = (l[t.kat] || 0) + t.belopp);
+    if (Object.keys(l).length) topp = `<div class="kort lankat-kort"><h2>${LANK} Länkat till delade konton denna månad</h2><div class="pott-per">
       ${Object.entries(l).map(([k, v]) => `<span>${katEtikett(katInfo(k))} <b>${kr(v)}</b></span>`).join('')}</div>
-      <p class="dim liten-text">Räknas som utgift här och syns i det gemensamma kontot med ditt namn.</p></div>`;
+      <p class="dim liten-text">Räknas som utgift här och syns i respektive delat konto med ditt namn.</p></div>`;
   }
+  const namnPost = ink ? (R === 'p' ? 'inkomst' : 'insättning') : 'utgift';
   return `${periodval(p)}
-  <div class="knapprad"><button class="knapp" data-act="ny-tx">+ Ny utgift</button><a class="knapp sek" href="#/import">Importera CSV</a></div>
-  ${attBetalaKort(false)}${uppdateraKort()}${lankat}
-  <div class="kort"><h2>${rader.length} poster <span class="dim">· utgifter ${kr(ut)}${ins ? ` · insättningar ${kr(ins)}` : ''}</span></h2><table class="lista-tabell">
+  <div class="knapprad"><button class="knapp" data-act="${ink ? 'ny-ink' : 'ny-tx'}">+ Ny ${namnPost}</button><a class="knapp sek" href="#/import">Importera CSV</a></div>
+  ${ink ? '' : attBetalaKort(false) + uppdateraKort()}${topp}
+  <div class="kort"><h2>${rader.length} ${ink ? (R === 'p' ? 'inkomster' : 'insättningar') : 'utgifter'} <span class="dim">· ${kr(summa)}</span></h2><table class="lista-tabell">
   ${rader.map(t => { const k = katInfo(t.kat); return `<tr class="klickbar ${t.prognos ? 'prognos' : ''}" ${t.prognos ? `data-serie="${t.fast}"` : `data-tx="${t.id}"`}><td class="datum">${kortDatum(t.datum)}</td>
     <td>${esc(t.text) || '<span class="dim">–</span>'}${t.prognos ? '<span class="tag t-prognos">prognos</span>' : t.fast ? '<span class="tag">återk.</span>' : ''}${t.kommande ? `<span class="tag ${t.betald ? 't-sparande' : 't-varn'}">${t.betald ? 'betald' : 'manuell'}</span>` : ''}${t.notis && t.notis.length ? ' ' + KLOCKA_NOTIS : ''}
       <div class="dim liten-text">${katEtikett(k)}${t.lank ? ' · från ' + esc(t.fran) : ''}</div></td>
-    <td class="n ${arIns(k) ? 'pos' : ''}">${arIns(k) ? '+' : ''}${kr(t.belopp)}</td></tr>`; }).join('') || '<tr><td class="dim">Inga poster denna period.</td></tr>'}
+    <td class="n ${ink ? 'pos' : ''}">${ink ? '+' : ''}${kr(t.belopp)}</td></tr>`; }).join('') || `<tr><td class="dim">Inga ${ink ? (R === 'p' ? 'övriga inkomster' : 'insättningar') : 'utgifter'} denna period.</td></tr>`}
   </table></div>
   <div class="kort"><h2>Återkommande <span class="dim">· ${kr(perManad)}/mån</span></h2><table class="lista-tabell">
   ${serier.map(f => { const k = katInfo(f.kat); return `<tr class="klickbar ${f.aktiv && !f.klar ? '' : 'dim'}" data-serie="${f.id}">
     <td>${esc(f.namn)}${f.notis && f.notis.length ? ' ' + KLOCKA_NOTIS : ''}<div class="dim liten-text">${dagText(f)} · ${upprepText(f)} · ${katEtikett(k)}${f.aktiv ? '' : ' · pausad'}</div></td>
-    <td class="n">${kr(f.belopp)}</td></tr>`; }).join('') || '<tr><td class="dim">Inga återkommande utgifter. Välj "Hur länge?" när du lägger in en utgift.</td></tr>'}
+    <td class="n ${ink ? 'pos' : ''}">${kr(f.belopp)}</td></tr>`; }).join('') || `<tr><td class="dim">Inga återkommande ${ink ? 'inkomster, t.ex. barnbidrag' : 'utgifter'}. Välj "Hur länge?" när du lägger in en ${namnPost}.</td></tr>`}
   </table></div>`;
-};
+}
+Vyer.utgifter = () => listaVy('utgift');
+Vyer.inkomster = () => listaVy('inkomst');
 
 /** Formulär för ny/ändrad utgift. Kategori först; upprepning, dragningsdag, manuell betalning och notiser. */
-const dagVal = (valt, extra = []) => [...extra, ...Array.from({ length: 28 }, (_, i) => [String(i + 1), `Den ${i + 1}:e`]), ['sista', 'Sista dagen i månaden']]
+const dagVal = (valt, extra = []) => [...extra, ...Array.from({ length: 28 }, (_, i) => [String(i + 1), `Den ${i + 1}:e`]),
+  ...(Number(valt) > 28 ? [[String(valt), `Den ${valt}:e (eller sista)`]] : []), ['sista', 'Sista dagen i månaden']]
   .map(([v, t]) => `<option value="${v}" ${String(valt) === v ? 'selected' : ''}>${t}</option>`).join('');
-function utgiftFormular({ tx = null, serie = null, forval = {}, baraDenna = false, forlanger = '' } = {}) {
+function utgiftFormular({ tx = null, serie = null, forval = {}, baraDenna = false, forlanger = '', lage = null } = {}) {
   if (tx && tx.lank) return `<h2>Länkad insättning<button class="stang" data-act="stang" aria-label="Stäng">×</button></h2>
     <div class="kort"><p>${arPott(tx.kat) ? POTT : LANK} Kommer från <b>${esc(tx.fran)}</b>s privata del (${esc(katNamn(tx.kat))}, ${kr(tx.belopp)}, ${tx.datum}).</p>
     <p class="dim liten-text">Den ändras eller tas bort i den privata delen på ${esc(tx.fran)}s telefon.</p></div>`;
@@ -598,32 +620,37 @@ function utgiftFormular({ tx = null, serie = null, forval = {}, baraDenna = fals
     d = { kat: serie.kat, belopp: serie.belopp, datum: forsta, dag: String(serie.dragdag), manad: forsta.slice(0, 7), text: serie.namn,
       upprepa: serie.intervall === 'manad' ? (serie.antal ? String(serie.antal) : 'tv') : serie.intervall, notis: serie.notis || [] };
   } else if (tx) d = { kat: tx.kat, belopp: tx.belopp, datum: tx.datum, text: tx.text, upprepa: '1', kommande: tx.kommande, notis: tx.notis || [] };
-  else d = { kat: forval.kat || P() + 'kat:mat', belopp: forval.belopp || '', datum: forval.datum || idag(), text: forval.text || '', upprepa: forval.upprepa || null, notis: [] };
+  else d = { kat: forval.kat || (lage === 'inkomst' ? (kategorier().find(k => arIntakt(k)) || {}).id : P() + 'kat:mat'), belopp: forval.belopp || '', datum: forval.datum || idag(), text: forval.text || '', upprepa: forval.upprepa || null, notis: [] };
   if (!d.dag) { const dd = Number(d.datum.slice(8)); d.dag = forval.dag || (dd > 28 ? 'sista' : String(dd)); d.manad = d.datum.slice(0, 7); }
   const typ = katInfo(d.kat).typ;
+  const ink = lage ? lage === 'inkomst' : arIntakt(katInfo(d.kat));
+  const filter = k => arIntakt(k) === ink;
   const upp = d.upprepa || (typ === 'fast' ? 'tv' : '1');
   const eng = upp === '1' || d.kommande;
   const harNotis = d.notis.length > 0;
+  const kalla = serie || tx, valdaTill = kalla ? Notiser.mottagare(kalla).filter(Boolean) : [Store.dev];
   const n = i => d.notis[i] || {};
   const notisDag = x => x.dag || (x.dagar === undefined ? null : Number(x.dagar) === 0 ? 'drag' : 'fore');
   const onskat = R === 'p' && arLank(d.kat) ? planForMig(d.kat) : 0;
-  const titel = serie ? 'Ändra återkommande' : tx ? (baraDenna ? 'Ändra bara denna dragning' : 'Ändra utgift') : 'Ny utgift';
+  const ord = ink ? (R === 'p' ? 'inkomst' : 'insättning') : 'utgift';
+  const titel = serie ? 'Ändra återkommande ' + ord : tx ? (baraDenna ? 'Ändra bara denna gång' : 'Ändra ' + ord) : 'Ny ' + ord;
   const upprepVal = [['1', 'Engång (1 månad)'], ...Array.from({ length: 11 }, (_, i) => [String(i + 2), `Samma belopp i ${i + 2} månader`]),
     ['tv', 'Varje månad tills vidare'], ['kvartal', 'Varje kvartal'], ['ar', 'Varje år']];
   const notisDagVal = [['fore', 'Dagen före dragningen'], ['drag', 'Samma dag som dragningen']];
   return `<h2>${titel}<button class="stang" data-act="stang" aria-label="Stäng">×</button></h2>
-  <form id="utgiftform" data-tx="${tx ? tx.id : ''}" data-serie="${serie ? serie.id : ''}" data-forlanger="${forlanger}" data-bara="${baraDenna ? 1 : ''}">
-    <label>Kategori<select name="kat" id="txkat">${katOptions(d.kat)}</select></label>
+  <form id="utgiftform" data-tx="${tx ? tx.id : ''}" data-serie="${serie ? serie.id : ''}" data-forlanger="${forlanger}" data-bara="${baraDenna ? 1 : ''}" data-lage="${ink ? 'inkomst' : 'utgift'}">
+    ${ink && R === 'p' ? '<p class="notis liten-text">Lönen skrivs inte in här – den hanteras under <a href="#/inkomst">Lön &amp; aktuell lön</a>.</p>' : ''}
+    <label>Kategori<select name="kat" id="txkat">${katOptions(d.kat, R, filter)}</select></label>
     <p class="lank-info" id="lank-info" ${R === 'p' && arLank(d.kat) ? '' : 'hidden'}></p>
     <div class="onskad" id="onskad" ${onskat ? '' : 'hidden'}>Önskad insättning: <b id="onskad-belopp">${kr(onskat)}</b>/mån <button type="button" class="liten" data-act="anvand-onskad">Använd</button></div>
     <label>Belopp<input name="belopp" id="belopp" inputmode="decimal" required value="${d.belopp}" placeholder="0" autocomplete="off"></label>
     ${baraDenna ? '' : `<div id="upprepning" ${d.kommande ? 'hidden' : ''}><label>Hur länge?<select name="upprepa" id="upprepa">${upprepVal.map(([v, t]) => `<option value="${v}" ${v === upp ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
       <p class="dim liten-text upprepa-info" id="upprepa-info" ${/^\d+$/.test(upp) && upp !== '1' ? '' : 'hidden'}>När sista månaden kommer får du en påminnelse om att uppdatera beloppet.</p></div>`}
-    <div class="datum-eng" ${eng ? '' : 'hidden'}><label>Datum för dragning<input type="date" name="datum" value="${d.datum}"></label></div>
-    <div class="datum-serie rad2" ${eng ? 'hidden' : ''}><label>Dras<select name="dag">${dagVal(d.dag)}</select></label>
+    <div class="datum-eng" ${eng ? '' : 'hidden'}><label>${ink ? 'Datum' : 'Datum för dragning'}<input type="date" name="datum" value="${d.datum}"></label></div>
+    <div class="datum-serie rad2" ${eng ? 'hidden' : ''}><label>${ink ? 'Kommer' : 'Dras'}<select name="dag">${dagVal(d.dag)}</select></label>
       <label>Första dragning<input type="month" name="manad" value="${d.manad}"></label></div>
     <label>Text<input name="text" value="${esc(d.text)}" placeholder="ICA, tankning…"></label>
-    ${serie || baraDenna ? '' : `<label class="vaxel"><input type="checkbox" name="kommande" id="kommande" ${d.kommande ? 'checked' : ''}>
+    ${serie || baraDenna || ink ? '' : `<label class="vaxel"><input type="checkbox" name="kommande" id="kommande" ${d.kommande ? 'checked' : ''}>
       <span><b>Kommande utgift – betalas manuellt</b><br><span class="dim liten-text">Engångsbetalning som du själv måste betala. Visas tydligt tills du bockar av den.</span></span></label>`}
     <label class="vaxel"><input type="checkbox" name="notis" id="notisval" ${harNotis ? 'checked' : ''}>
       <span><b>${KLOCKA_NOTIS} Påminn mig med notis</b><br><span class="dim liten-text">Två notiser med valfri tid.</span></span></label>
@@ -635,6 +662,9 @@ function utgiftFormular({ tx = null, serie = null, forval = {}, baraDenna = fals
         <div class="notisrad"><span class="etikett">Notis 1</span><select name="n1dag">${dagVal(notisDag(n(0)) || 'fore', notisDagVal)}</select><input type="time" name="t1" value="${n(0).klock || '18:00'}"></div>
         <div class="notisrad"><span class="etikett">Notis 2</span><select name="n2dag">${dagVal(notisDag(n(1)) || 'drag', notisDagVal)}</select><input type="time" name="t2" value="${n(1).klock || '09:00'}"></div>
         <p class="dim liten-text">Upprepas varje månad så länge utgiften dras.</p></div>
+      ${arDelat(R) && medlemmar(R).length > 1 ? `<div class="mottagare"><span class="etikett">Vem ska få notis?</span><div class="chips">
+        ${medlemmar(R).map(m => `<label class="chip"><input type="checkbox" name="till" value="${m.dev}" ${valdaTill.includes(m.dev) ? 'checked' : ''}><span>${esc(m.namn)}${m.dev === Store.dev ? ' (du)' : ''}${m.pushDev || m.dev === Store.dev ? '' : ' <small>notiser av</small>'}</span></label>`).join('')}
+        </div></div>` : ''}
       ${Notiser.paslagen() ? '' : `<p class="notis varning liten-text">Notiser är inte påslagna på den här telefonen. <a href="#/profil">Slå på under Privat → Mer → Profil</a>.</p>`}
     </div>
     <button class="knapp bred">Spara</button>
@@ -665,13 +695,13 @@ Vyer.import = async () => `<h1>Importera från banken</h1><div class="kort">
 Vyer.inkomst = async () => {
   if (R !== 'p') {
     const planer = Store.alla('plan', R), med = medlemmar(R);
-    const lankKat = R === 'g' ? kategorier('g').filter(k => arLank(k.id)) : kategorier(R).filter(k => k.typ === 'insattning');
+    const lankKat = arDelat(R) ? kategorier(R).filter(k => arLank(k.id)) : kategorier(R).filter(k => k.typ === 'insattning');
     const namnFor = x => (med.find(m => m.dev === x.vem) || {}).namn || x.namn || x.vem || '–';
     return `<h1>Planerade insättningar</h1>
     <div class="kort"><p class="dim liten-text">Välj användare och länkad kategori. Användaren ser beloppet som <b>Önskad insättning</b> när hen lägger in en utgift på kategorin i sin privata del. Sker varje månad.</p>
     <form id="planform"><div class="rad2"><label>Användare<select name="vem">${med.map(m => `<option value="${m.dev}">${esc(m.namn)}${m.dev === Store.dev ? ' (du)' : ''}</option>`).join('')}</select></label>
       <label>Belopp/mån<input name="belopp" inputmode="decimal" required></label></div>
-      <label>Kategori${R === 'g' ? ' (länkade)' : ''}<select name="kat">${lankKat.map(k => `<option value="${k.id}">${k.typ === 'pott' ? '🔗 Pott: ' : '🔗 '}${esc(k.namn)}</option>`).join('')}</select></label>
+      <label>Kategori${arDelat(R) ? ' (länkade)' : ''}<select name="kat">${lankKat.map(k => `<option value="${k.id}">${k.typ === 'pott' ? '🔗 Pott: ' : '🔗 '}${esc(k.namn)}</option>`).join('')}</select></label>
       <button class="knapp">Spara</button></form>
     ${med.length < 2 ? '<p class="dim liten-text">Den andra telefonen visas här när den gått med i hushållet och angett sitt namn.</p>' : ''}</div>
     ${planer.length ? `<div class="kort"><table class="lista-tabell">${planer.map(x => `<tr><td><div class="person"><span class="avatar">${esc(namnFor(x).slice(0, 1).toUpperCase())}</span>
@@ -730,7 +760,7 @@ Vyer.rapport = async (arg) => {
   const inkomst = tot('inkomst'), utgifter = tot('utgifter') + tot('gemensamt'), sparat = tot('sparat'), sparande = tot('sparande');
   const tappad = R === 'p' ? manader.reduce((a, m) => a + (m.plan - m.inkomst), 0) : 0;
   const perKat = {};
-  manader.forEach(m => Object.entries(m.summa).forEach(([k, v]) => { const ki = katInfo(k); if (!['sparande', 'insattning', 'pott'].includes(ki.typ)) perKat[k] = (perKat[k] || 0) + v; }));
+  manader.forEach(m => Object.entries(m.summa).forEach(([k, v]) => { const ki = katInfo(k); if (!['sparande', 'insattning', 'pott', 'inkomst'].includes(ki.typ)) perKat[k] = (perKat[k] || 0) + v; }));
   if (R === 'p') manader.forEach(m => Object.entries(m.summa).forEach(([k, v]) => { if (katInfo(k).lank) perKat[k] = (perKat[k] || 0) + v; }));
   const katLista = Object.entries(perKat).sort((a, b) => b[1] - a[1]), maxK = katLista.length ? katLista[0][1] : 1;
   const tx = manader.flatMap(m => m.tx);
@@ -762,8 +792,8 @@ Vyer.rapport = async (arg) => {
 Vyer.mer = async () => {
   const delat = arDelat(R);
   const rader = R === 'p' ? [['inkomst', 'Lön – beräknad &amp; aktuell'], ['kategorier', 'Kategorier &amp; nyckelord'], ['profil', 'Profil, notiser &amp; backup'], ['installningar', 'Inställningar &amp; export']]
-    : [['inkomst', 'Planerade insättningar'], ['kategorier', R === 'g' ? 'Kategorier, typer &amp; länkar' : 'Kategorier'],
-      ...(delat ? [['hushall', R === 'g' ? 'Hushåll &amp; synk' : 'Delning &amp; synk']] : []), ['installningar', 'Inställningar &amp; export']];
+    : [['inkomst', 'Planerade insättningar'], ['kategorier', delat ? 'Kategorier, typer &amp; länkar' : 'Kategorier'],
+      ...(delat ? [['hushall', 'Delning &amp; synk']] : []), ['installningar', 'Inställningar &amp; export']];
   return `<h1>Mer – ${esc(rumNamn(R))}</h1><div class="kort lista">${rader.map(([h, t]) => `<a href="#/${h}">${t}</a>`).join('')}</div>
   <h3 class="sektion">Allmänt</h3><div class="kort lista"><a href="#/konton">Konton – namn, nya &amp; delade</a><a href="#/tema">Tema &amp; utseende</a><a href="#/dela">Dela appen med någon</a></div>
   <p class="dim liten-text center">${R === 'p' ? 'Din privata del syns bara på den här telefonen. Backupen är krypterad med din egen nyckel.' : delat ? 'Delas bara med dem som skannat kontots egen QR-kod.' : 'Privat konto – syns bara på den här telefonen.'}</p>
@@ -771,16 +801,24 @@ Vyer.mer = async () => {
 };
 
 Vyer.konton = async () => {
-  const egna = egnaRum();
+  const status = r => {
+    if (r === 'p') return 'Bara din – syns aldrig för andra';
+    if (r === 'g') return Store.meta.hushall ? `Delat med ${Math.max(0, medlemmar('g').length - 1)} · namnet syns för alla` : 'Inte delat än';
+    const x = rumInfo(r); if (!x.delad) return 'Privat konto – bara på den här telefonen';
+    if (!Store.meta[kanalMeta(r)]) return 'Delat – inte anslutet';
+    const n = medlemmar(r).length - 1; return n > 0 ? `Delat med ${n} ${n === 1 ? 'person' : 'personer'}` : 'Delat – ingen har gått med än';
+  };
+  const ikon = r => `<span class="konto-ikon ${r === 'p' ? 'privat' : arDelat(r) ? 'delat' : 'eget'}">${RUM_IKON[r] || RUM_IKON.x}</span>`;
+  const rad = (r, namnbar, borttag) => `<div class="konto-rad ${r === R ? 'aktuellt' : ''}">${ikon(r)}
+    <div class="konto-info">${namnbar ? `<form class="namnbyte" data-rumnamn="${r}"><input name="namn" value="${esc(rumNamn(r))}" aria-label="Kontonamn" maxlength="30"><button class="knapp sek">Spara</button></form>`
+      : `<div class="konto-namn">${esc(rumNamn(r))}</div>`}
+      <div class="dim liten-text">${status(r)}${r === R ? ' · <b>visas nu</b>' : ''}</div></div>
+    ${borttag ? `<button class="ikonknapp fara-text" data-act="ta-bort-rum" data-id="${r}" aria-label="Ta bort ${esc(rumNamn(r))}"><svg viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg></button>` : '<span class="ikonplats"></span>'}
+  </div>`;
   return `<h1>Konton</h1>
-  <div class="kort"><table class="lista-tabell">
-    <tr><td><b>Privat</b><div class="dim liten-text">Bara din – syns aldrig för andra</div></td><td class="n"><button class="liten" data-rum="p">Öppna</button></td></tr>
-    <tr><td><form class="namnbyte" data-rumnamn="g"><input name="namn" value="${esc(rumNamn('g'))}" aria-label="Namn på gemensamt konto"><button class="liten">Spara</button></form>
-      <div class="dim liten-text">${Store.meta.hushall ? 'Delat · namnet syns för alla i hushållet' : 'Inte delat än'}</div></td><td class="n"><button class="liten" data-rum="g">Öppna</button></td></tr>
-    ${egna.map(x => `<tr><td><form class="namnbyte" data-rumnamn="${x.id}"><input name="namn" value="${esc(rumNamn(x.id))}" aria-label="Kontonamn"><button class="liten">Spara</button></form>
-      <div class="dim liten-text">${x.delad ? (Store.meta[kanalMeta(x.id)] ? `Delat med ${medlemmar(x.id).length - 1 || 'ingen än'}${medlemmar(x.id).length > 1 ? ' person(er)' : ''}` : 'Delat – inte anslutet') : 'Privat konto'}</div></td>
-      <td class="n"><button class="liten" data-rum="${x.id}">Öppna</button><br><button class="liten fara-text" data-act="ta-bort-rum" data-id="${x.id}">Ta bort</button></td></tr>`).join('')}
-  </table></div>
+  <div class="kort konton">${rad('p', false, false)}${harG() ? rad('g', true, true) : ''}${egnaRum().map(x => rad(x.id, true, true)).join('')}
+    ${allaRum().length === 1 ? '<p class="notis liten-text">Du har bara ditt privata konto. Skapa ett delat konto nedan om du vill dela en budget med någon.</p>' : ''}
+    <p class="dim liten-text">Byt konto med flikarna högst upp.</p></div>
   <div class="kort"><h2>Skapa nytt konto</h2>
     <form id="nyttrumform"><label>Namn<input name="namn" required placeholder="T.ex. Bilen, Sommarstugan, Barnen"></label>
     <label class="vaxel"><input type="checkbox" name="delad"><span><b>Dela med någon</b><br><span class="dim liten-text">Kontot får en egen QR-kod. Bara de som skannar den ser kontot – det kopplas aldrig ihop med era andra konton.</span></span></label>
@@ -843,14 +881,14 @@ Vyer.kategorier = async () => {
   const regler = Store.alla('regel').sort((a, b) => a.nyckelord.localeCompare(b.nyckelord, 'sv'));
   const egna = kategorier().filter(k => !k.lank), lankar = kategorier().filter(k => k.lank);
   const grupp = typ => egna.filter(k => k.typ === typ);
-  const typer = R === 'p' ? ['rorlig', 'fast', 'sparande'] : R === 'g' ? ['insattning', 'pott', 'fast', 'rorlig', 'sparande'] : ['insattning', 'fast', 'rorlig', 'sparande'];
+  const typer = R === 'p' ? ['rorlig', 'fast', 'sparande', 'inkomst'] : arDelat(R) ? ['insattning', 'pott', 'fast', 'rorlig', 'sparande'] : ['insattning', 'fast', 'rorlig', 'sparande'];
   return `<h1>Kategorier <small>${esc(rumNamn(R))}</small></h1>
-  ${R === 'g' ? `<div class="notis">Markera en <b>insättning</b> som länkad ${LANK} så kan ni välja den i era privata delar – det blir då en insättning här.
+  ${arDelat(R) ? `<div class="notis">Markera en <b>insättning</b> som länkad ${LANK} så kan ni välja den i era privata delar – det blir då en insättning här.
     <b>Potter</b> ${POTT} är alltid länkade men räknas inte i kontot, de visas bara som information.</div>` : ''}
   <div class="kort">${typer.map(typ => grupp(typ).length ? `<h3>${TYPER[typ]}${typ === 'pott' ? ' (info)' : ''}</h3><table class="lista-tabell">${grupp(typ).map(k => `<tr class="klickbar" data-kat="${k.id}">
     <td>${katEtikett({ ...k, lank: k.lankad })}</td><td class="n">${k.budget ? kr(k.budget) + '/mån' : ['insattning', 'pott'].includes(typ) ? '' : '<span class="dim">ingen budget</span>'}</td></tr>`).join('')}</table>` : '').join('')}
     <button class="knapp sek" data-act="ny-kat">+ Ny kategori</button></div>
-  ${R === 'p' ? `<div class="kort"><h3>Länkade från gemensamma kontot</h3>${lankar.length ? `<table class="lista-tabell">${lankar.map(k => `<tr><td>${katEtikett(k)}</td>
+  ${R === 'p' ? `<div class="kort"><h3>Länkade från delade konton</h3>${lankar.length ? `<table class="lista-tabell">${lankar.map(k => `<tr><td>${katEtikett(k)}</td>
       <td class="n dim liten-text">${k.typ === 'pott' ? 'pott (info)' : 'blir insättning'}${planForMig(k.id) ? `<br>önskat ${kr(planForMig(k.id))}/mån` : ''}</td></tr>`).join('')}</table>` :
     `<p class="dim liten-text">Inga länkade kategorier än.</p>`}</div>` : ''}
   <div class="kort"><h2>Nyckelord för CSV-import</h2><p class="dim liten-text">Om bankens text innehåller nyckelordet väljs kategorin automatiskt.</p>
@@ -862,13 +900,13 @@ Vyer.kategorier = async () => {
 
 function katFormular(k) {
   const ny = !k; k = k ? { ...k, typ: normTyp(k.typ, k.id) } : { namn: '', typ: 'rorlig', budget: 0, lankad: false };
-  const typer = R === 'p' ? ['rorlig', 'fast', 'sparande'] : R === 'g' ? ['insattning', 'pott', 'fast', 'rorlig', 'sparande'] : ['insattning', 'fast', 'rorlig', 'sparande'];
+  const typer = R === 'p' ? ['rorlig', 'fast', 'sparande', 'inkomst'] : arDelat(R) ? ['insattning', 'pott', 'fast', 'rorlig', 'sparande'] : ['insattning', 'fast', 'rorlig', 'sparande'];
   return `<h2>${ny ? 'Ny kategori' : 'Ändra kategori'}<button class="stang" data-act="stang" aria-label="Stäng">×</button></h2>
   <form id="katform" data-id="${ny ? '' : k.id}">
     <label>Namn<input name="namn" required value="${esc(k.namn)}"></label>
     <div class="rad2"><label>Typ<select name="typ" id="kattyp">${typer.map(t => `<option value="${t}" ${k.typ === t ? 'selected' : ''}>${TYPER[t]}</option>`).join('')}</select></label>
     <label>Budget/mån<input name="budget" inputmode="decimal" value="${k.budget || ''}" placeholder="0"></label></div>
-    ${R === 'g' ? `<label class="vaxel" id="lankval" ${k.typ === 'insattning' ? '' : 'hidden'}><input type="checkbox" name="lankad" ${k.lankad ? 'checked' : ''}>
+    ${arDelat(R) ? `<label class="vaxel" id="lankval" ${k.typ === 'insattning' ? '' : 'hidden'}><input type="checkbox" name="lankad" ${k.lankad ? 'checked' : ''}>
       <span>${LANK} Länkad – kan väljas i era privata delar och blir då en insättning här</span></label>
       <p class="lank-info" id="pottinfo" ${k.typ === 'pott' ? '' : 'hidden'}>${POTT} En pott är alltid länkad. Det ni lägger privat summeras här som information, men räknas inte i det gemensamma kontot.</p>` : ''}
     <button class="knapp bred">Spara</button>
@@ -887,7 +925,7 @@ Vyer.installningar = async () => `<h1>Inställningar <small>${esc(rumNamn(R))}</
     <div class="rad2"><button class="knapp" data-act="exportera">Exportera</button>
     <label class="knapp sek filknapp">Läs in fil<input type="file" id="importfil" accept=".json,application/json" hidden></label></div></div>
   <div class="kort"><h2>Testa</h2>
-    ${['p', 'g'].includes(R) ? `<button class="knapp sek bred" data-act="exempeldata" ${Store.alla('tx').length ? 'disabled' : ''}>Fyll ${esc(rumNamn(R))} med exempeldata</button>
+    ${R === 'p' || arDelat(R) ? `<button class="knapp sek bred" data-act="exempeldata" ${Store.alla('tx').length ? 'disabled' : ''}>Fyll ${esc(rumNamn(R))} med exempeldata</button>
     <p class="dim liten-text">Bara när den här delen är tom.</p>` : ''}
     <button class="knapp fara bred" data-act="rensa">Rensa all data på den här telefonen</button></div>`;
 
@@ -936,7 +974,7 @@ Vyer.hushall = async () => {
       <tr><td>Medlemmar</td><td class="n">${med.map(m => esc(m.namn)).join(', ')}</td></tr></table>
       <button class="knapp bred" data-act="synka">Synka nu</button></div>
     <div class="kort"><h2>Bjud in en telefon</h2>
-      <p class="dim liten-text">Den andra telefonen öppnar Hembudget → Mer → ${R === 'g' ? 'Hushåll' : 'Konton'} → <b>Skanna QR-kod</b>. Koden gäller bara <b>${namn}</b> – inga andra konton. Visa den bara för den som ska vara med.</p>
+      <p class="dim liten-text">Den andra telefonen öppnar Hembudget → Mer → Konton → <b>Skanna QR-kod</b>. Koden gäller bara <b>${namn}</b> – inga andra konton. Visa den bara för den som ska vara med.</p>
       <div id="inbjudan"><button class="knapp bred" data-act="visa-qr">Visa QR-kod</button></div></div>
     <div class="kort"><button class="knapp fara bred" data-act="lamna">Koppla bort den här telefonen</button>
       <p class="dim liten-text">Datan ligger kvar på telefonen men synkas inte längre.</p></div>`;
@@ -1136,7 +1174,7 @@ async function gaMed(kod) {
     const h = Synk.tolka(kod);
     if (h.typ === 'p') throw new Error('Det där är en privat återställningskod – den används under Privat → Mer → Profil');
     toast('Ansluter…');
-    if (h.typ === 'g') { await Synk.anslut('g', h); vaxlaRum('g', false); }
+    if (h.typ === 'g') { if (!harG()) await Store.spara('rum', 'p:rum:g', { namn: 'Gemensamt', delad: true, skapad: 0 }); await Store.standard(); await Synk.anslut('g', h); ritaRumval(); vaxlaRum('g', false); }
     else {
       if (!egnaRum().some(x => x.id === h.rid)) await Store.spara('rum', 'p:rum:' + h.rid, { namn: 'Delat konto', delad: true, skapad: Date.now() });
       await Store.standard();
@@ -1242,9 +1280,13 @@ async function exempeldata() {
     put('plan:' + uuid(), 'plan', { belopp: 32000, fran: `${ar - 1}-12-01` });
     put(`avvik:${ar}-03`, 'avvik', { period: `${ar}-03`, belopp: 28400, kommentar: 'Sjuk 3 dagar' });
     put(`avvik:${ar}-07`, 'avvik', { period: `${ar}-07`, belopp: 24500, kommentar: 'Tjänstledig 1 vecka' });
-    serie('Till hushållskassan', 13000, 25, 'manad', 1, '!kat:hushallskassan');
-    serie('Gemensamt sparande', 1500, 25, 'manad', 1, '!kat:gemensamt-sparande');
-    serie('Semesterpotten', 800, 25, 'manad', 1, '!kat:gemensam-semester');
+    const r0 = deladeRum()[0];        // länkade överföringar bara om det finns ett delat konto
+    if (r0) {
+      if (Store.get(P(r0) + 'kat:hushallskassan')) serie('Till hushållskassan', 13000, 25, 'manad', 1, '!' + P(r0) + 'kat:hushallskassan');
+      if (Store.get(P(r0) + 'kat:gemensamt-sparande')) serie('Gemensamt sparande', 1500, 25, 'manad', 1, '!' + P(r0) + 'kat:gemensamt-sparande');
+      if (Store.get(P(r0) + 'kat:gemensam-semester')) serie('Semesterpotten', 800, 25, 'manad', 1, '!' + P(r0) + 'kat:gemensam-semester');
+    }
+    serie('Barnbidrag', 1250, 20, 'manad', 1, 'barnbidrag');
     serie('Mobil', 299, 27, 'manad', 1, 'abonnemang', { notis: [{ dagar: 1, klock: '18:00' }] });
     serie('Gym', 399, 1, 'manad', 1, 'abonnemang');
     serie('Månadssparande', 3000, 25, 'manad', 1, 'sparkonto');
@@ -1259,17 +1301,17 @@ async function exempeldata() {
       if (d.getDate() === 12 && rnd() < 0.5) tx(s, 150 + Math.floor(rnd() * 1050), 'klader', 'Kläder');
       if (d.getDate() === 9 && rnd() < 0.3) tx(s, 90 + Math.floor(rnd() * 300), 'lakemedel-halsa', 'Apotek');
     }
-    [[`${ar}-06-20`, 4200, 'resa-semester', 'Sommarresa'], [`${ar}-10-10`, 2800, 'klader', 'Vinterjacka']].forEach(([dt, b, k, t]) => { if (dt <= slut) tx(dt, b, k, t); });
+    [[`${ar}-06-20`, 4200, 'resa-semester', 'Sommarresa'], [`${ar}-10-10`, 2800, 'klader', 'Vinterjacka'], [`${ar}-05-12`, 1800, 'forsaljning', 'Sålde cykel (Blocket)']].forEach(([dt, b, k, t]) => { if (dt <= slut) tx(dt, b, k, t); });
     tx(om(4), 1200, 'lakemedel-halsa', 'Tandläkare', { kommande: true, betald: false, notis: [{ tid: om(3) + 'T18:00' }, { tid: om(4) + 'T08:00' }], notisDev: Store.dev, agare: Store.dev });
   } else {
     put('medlem:demo-partner', 'medlem', { namn: 'Partner', dev: 'demo-partner' });
-    put(`plan:${Store.dev}:kat:hushallskassan`, 'plan', { belopp: 13000, vem: Store.dev, namn: profilnamn(), kat: 'kat:hushallskassan' });
-    put('plan:demo-partner:kat:hushallskassan', 'plan', { belopp: 13000, vem: 'demo-partner', namn: 'Partner', kat: 'kat:hushallskassan' });
-    put(`plan:${Store.dev}:kat:gemensamt-sparande`, 'plan', { belopp: 1500, vem: Store.dev, namn: profilnamn(), kat: 'kat:gemensamt-sparande' });
+    put(`plan:${Store.dev}:${P0}kat:hushallskassan`, 'plan', { belopp: 13000, vem: Store.dev, namn: profilnamn(), kat: P0 + 'kat:hushallskassan' });
+    put(`plan:demo-partner:${P0}kat:hushallskassan`, 'plan', { belopp: 13000, vem: 'demo-partner', namn: 'Partner', kat: P0 + 'kat:hushallskassan' });
+    put(`plan:${Store.dev}:${P0}kat:gemensamt-sparande`, 'plan', { belopp: 1500, vem: Store.dev, namn: profilnamn(), kat: P0 + 'kat:gemensamt-sparande' });
     serie('Hyra', 9200, 28, 'manad', 1, 'boende'); serie('El', 900, 30, 'manad', 1, 'boende');
     serie('Bredband', 449, 27, 'manad', 1, 'abonnemang'); serie('Streaming', 149, 3, 'manad', 1, 'abonnemang');
     serie('Hemförsäkring', 1050, 1, 'kvartal', 1, 'forsakringar'); serie('Buffert årskostnader', 1500, 25, 'manad', 1, 'buffert-arskostnader');
-    [['ICA', 'mat'], ['Willys', 'mat'], ['Coop', 'mat']].forEach(([n, k]) => put('regel:' + uuid(), 'regel', { nyckelord: n, kat: 'kat:' + k }));
+    [['ICA', 'mat'], ['Willys', 'mat'], ['Coop', 'mat']].forEach(([n, k]) => put('regel:' + uuid(), 'regel', { nyckelord: n, kat: P0 + 'kat:' + k }));
     for (; iso(d) <= slut; d.setDate(d.getDate() + 1)) {
       const s = iso(d), wd = d.getDay();
       if (wd === 2 || wd === 5) tx(s, 450 + Math.floor(rnd() * 500), 'mat', ['ICA Maxi', 'Willys', 'Coop'][Math.floor(rnd() * 3)]);
@@ -1280,7 +1322,7 @@ async function exempeldata() {
     tx(om(6), 2400, 'ovrigt', 'Kommunal avgift (faktura)', { kommande: true, betald: false, notis: [], notisDev: Store.dev, agare: Store.dev });
   }
   await Store.putMany(recs);
-  for (const r of ['p', 'g']) { const nu = aktuellPeriod(r); for (let i = 12; i >= 0; i--) await bokforFasta(flytta(nu, -i), r); }
+  for (const r of allaRum()) { const nu = aktuellPeriod(r); for (let i = 12; i >= 0; i--) await bokforFasta(flytta(nu, -i), r); }
 }
 function mulberry(a) { return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
 
@@ -1319,18 +1361,32 @@ const Notiser = {
   async aktivera() {
     const perm = await Notification.requestPermission();
     if (perm !== 'granted') throw new Error('Notiser tilläts inte');
+    await this.prenumerera(true);
+    await registreraMedlem();
+    await this.synka();
+  },
+  /** Registrerar (eller förnyar) telefonens push-prenumeration hos servern. */
+  async prenumerera(nyKanSkapas) {
     const reg = await navigator.serviceWorker.ready;
     const url = serverUrl().replace(/\/$/, '');
     const { publicKey } = await (await fetch(url + '/push/nyckel', { cache: 'no-store' })).json();
     let sub = await reg.pushManager.getSubscription();
     if (sub) { const k = new Uint8Array(sub.options.applicationServerKey || []); if (b64u.enc(k) !== publicKey) { await sub.unsubscribe(); sub = null; } }
-    if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64u.dec(publicKey) });
-    const push = Store.meta.push || { dev: b64u.enc(crypto.getRandomValues(new Uint8Array(16))), tok: [...crypto.getRandomValues(new Uint8Array(32))].map(b => pad(b.toString(16))).join('') };
+    if (!sub) sub = nyKanSkapas ? await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64u.dec(publicKey) })
+      : await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64u.dec(publicKey) }).catch(() => null);
+    if (!sub) return;
+    const hex = () => [...crypto.getRandomValues(new Uint8Array(32))].map(b => pad(b.toString(16))).join('');
+    const push = { dev: b64u.enc(crypto.getRandomValues(new Uint8Array(16))), tok: hex(), ...(Store.meta.push || {}) };
+    if (!push.deltok) push.deltok = hex();
     const r = await fetch(url + '/push/prenumerera', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ dev: push.dev, tok: push.tok, sub: sub.toJSON(), avsandare: location.origin + location.pathname }) });
+      body: JSON.stringify({ dev: push.dev, tok: push.tok, deltok: push.deltok, sub: sub.toJSON(), avsandare: location.origin + location.pathname }) });
     if (!r.ok) throw new Error('Servern svarade ' + r.status);
     await Store.setMeta('push', push); await Store.delMeta('notisSig');
-    await this.synka();
+  },
+  /** Vid varje start: håll prenumerationen färsk (iOS kan byta ut den). */
+  async fornya() {
+    if (!Store.meta.push || !this.stod() || Notification.permission !== 'granted' || !serverUrl()) return;
+    try { await this.prenumerera(false); await registreraMedlem(); } catch (e) { console.warn('Notiser', e); }
   },
   async test() {
     const p = Store.meta.push;
@@ -1338,30 +1394,32 @@ const Notiser = {
     if (!r.ok) throw new Error('Servern svarade ' + r.status);
   },
   /** Alla kommande notiser för den här telefonen (90 dagar framåt). */
-  berakna() {
+  /** Vem i ett delat konto ska få notis för en post? Äldre poster: den som skapade den. */
+  mottagare(x) { return Array.isArray(x.notisTill) && x.notisTill.length ? x.notisTill : [x.notisDev || x.agare]; },
+  /** Kommande notiser (90 dagar) för en viss medlem (dev) i de angivna kontona. */
+  berakna(dev = Store.dev, rumLista = allaRum()) {
     const ut = [], nu = Date.now(), grans = nu + 90 * 864e5;
     const add = (nyckel, nar, titel, text) => { const t = nar.getTime(); if (t > nu && t < grans) ut.push({ id: hashId(nyckel + '|' + t), tid: t, titel, text }); };
-    for (const r of allaRum()) {
+    for (const r of rumLista) {
       const delat = arDelat(r);
+      if (!delat && dev !== Store.dev) continue;                  // privata konton: bara den egna telefonen
+      const galler = x => !delat || this.mottagare(x).includes(dev);
+      const var_ = delat ? ` (${rumNamn(r)})` : '';
       for (const t of Store.alla('tx', r)) {
-        if (t.lank || (delat && t.notisDev !== Store.dev)) continue;
-        const namn = t.text || katNamn(t.kat), manuell = t.kommande && !t.betald;
-        if (t.kommande && t.betald) continue;
-        const notiser = t.notis || [];
+        if (t.lank || (t.kommande && t.betald) || !galler(t)) continue;
+        const namn = t.text || katNamn(t.kat), manuell = t.kommande && !t.betald, notiser = t.notis || [];
         notiser.forEach((n, i) => n.tid && add(t.id + 'n' + i, new Date(n.tid), manuell ? 'Manuell betalning' : 'Påminnelse',
-          `${namn} – ${kr(t.belopp)} ${manuell ? 'ska betalas' : 'dras'} ${datumText(t.datum)}.`));
-        if (manuell && !notiser.length) add(t.id + 'auto', vid(t.datum, '09:00'), 'Manuell betalning idag', `${namn} – ${kr(t.belopp)} ska betalas idag.`);
+          `${namn} – ${kr(t.belopp)} ${manuell ? 'ska betalas' : 'dras'} ${datumText(t.datum)}${var_}.`));
+        if (manuell && !notiser.length) add(t.id + 'auto', vid(t.datum, '09:00'), 'Manuell betalning idag', `${namn} – ${kr(t.belopp)} ska betalas idag${var_}.`);
       }
       for (const f of Store.alla('fast', r)) {
-        if (!f.aktiv || (delat && f.notisDev !== Store.dev && f.agare !== Store.dev)) continue;
+        if (!f.aktiv || !galler(f)) continue;
         let p = aktuellPeriod(r);
         for (let i = 0; i < 4; i++, p = flytta(p, 1)) {
           if (!serieGaller(f, p, r)) continue;
-          const dd = dragdatum(f, p, r);
-          if (delat ? f.notisDev === Store.dev : true) (f.notis || []).forEach((n, j) => {
-            const nar = notisTid(dd, n);
-            add(f.id + p + 'n' + j, nar, 'Påminnelse', `${f.namn} – ${kr(f.belopp)} dras ${datumText(dd)}.`);
-          });
+          const dd = dragdatum(f, p, r), typ = katInfo(f.kat).typ;
+          (f.notis || []).forEach((n, j) => add(f.id + p + 'n' + j, notisTid(dd, n), 'Påminnelse',
+            `${f.namn} – ${kr(f.belopp)} ${typ === 'inkomst' || (typ === 'insattning' && r !== 'p') ? 'väntas' : 'dras'} ${datumText(dd)}${var_}.`));
           if (f.antal && !f.klar && p === slutPeriod(f, r)) add(f.id + 'slut', vid(dd, '09:00'), 'Dags att uppdatera',
             `${f.namn}: sista månaden med ${kr(f.belopp)}. Öppna Hembudget och uppdatera beloppet.`);
         }
@@ -1373,13 +1431,27 @@ const Notiser = {
   async synka() {
     const lista = this.berakna();
     await Store.setMeta('notiser', lista);
-    const push = Store.meta.push, url = serverUrl();
+    const push = Store.meta.push, url = serverUrl().replace(/\/$/, '');
     if (!push || !url) return;
+    const post = (vag, body) => fetch(url + vag, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
     const sig = JSON.stringify(lista.map(n => [n.id, n.tid]));
-    if (sig === Store.meta.notisSig) return;
-    const r = await fetch(url.replace(/\/$/, '') + '/push/schema', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ dev: push.dev, tok: push.tok, notiser: lista.map(n => ({ id: n.id, tid: n.tid })) }) });
-    if (r.ok) await Store.setMeta('notisSig', sig);
+    if (sig !== Store.meta.notisSig) {
+      const r = await post('/push/schema', { dev: push.dev, tok: push.tok, notiser: lista.map(n => ({ id: n.id, tid: n.tid })) });
+      if (r.ok) await Store.setMeta('notisSig', sig);
+    }
+    // Notiser åt de andra i delade konton – texten krypteras med kontots nyckel, så servern kan inte läsa den
+    const signaturer = { ...(Store.meta.notisSigAndra || {}) };
+    for (const r of deladeRum().filter(r => Synk.k[r])) {
+      for (const m of medlemmar(r).filter(m => m.dev !== Store.dev && m.pushDev && m.deltok)) {
+        const andra = this.berakna(m.dev, [r]);
+        const nyckel = r + ':' + m.dev, s2 = JSON.stringify(andra.map(n => [n.id, n.tid, n.text]));
+        if (signaturer[nyckel] === s2) continue;
+        const notiser = await Promise.all(andra.map(async n => ({ id: n.id, tid: n.tid, data: { k: r, c: await Krypto.kryptera(Synk.k[r], { titel: n.titel, text: n.text }) } })));
+        const svar = await post('/push/andra', { dev: m.pushDev, deltok: m.deltok, kalla: (push.dev + (r === 'g' ? '' : '-' + r)).slice(0, 64), notiser });
+        if (svar.ok) signaturer[nyckel] = s2;
+      }
+    }
+    await Store.setMeta('notisSigAndra', signaturer);
   },
 };
 
@@ -1395,7 +1467,7 @@ async function rendera(tyst) {
   try {
     let [, vy = 'oversikt', arg] = (location.hash || '#/oversikt').split('/');
     if (vy === 'fasta') vy = 'utgifter';
-    if (vy === 'hushall' && !arDelat(R)) vaxlaRum('g', false);
+    if (vy === 'hushall' && !arDelat(R)) { if (deladeRum()[0]) vaxlaRum(deladeRum()[0], false); else vy = 'konton'; }
     if (vy === 'profil' && R !== 'p') vaxlaRum('p', false);
     const fn = Vyer[vy] || Vyer.oversikt;
     const scroll = window.scrollY;
@@ -1404,8 +1476,9 @@ async function rendera(tyst) {
     $('#vy').innerHTML = await fn(arg);
     if (tyst) window.scrollTo(0, scroll);
     const flik = { inkomst: 'mer', kategorier: 'mer', hushall: 'mer', installningar: 'mer', profil: 'mer', konton: 'mer', tema: 'mer', dela: 'mer', import: 'utgifter' }[vy] || vy;
+    aktuellVy = vy;
     document.querySelectorAll('#flikar a').forEach(a => a.classList.toggle('aktiv', a.dataset.flik === flik));
-    $('#fab').hidden = !['oversikt', 'utgifter'].includes(vy);
+    $('#fab').hidden = !['oversikt', 'utgifter', 'inkomster'].includes(vy);
     if (vy === 'dela') { const qr = qrcode(0, 'M'); qr.addData(location.origin + location.pathname); qr.make(); $('#appqr').innerHTML = `<div id="qr">${qr.createSvgTag({ cellSize: 6, margin: 2, scalable: true })}</div>`; }
     const badge = $('#flikar [data-flik=utgifter] .badge'), n = allaRum().reduce((a, r) => a + attBetala(r).length + behoverUppdateras(r).length, 0);
     if (badge) { badge.textContent = n; badge.hidden = !n; }
@@ -1420,7 +1493,8 @@ const RUM_IKON = {
   x: '<svg viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="13" rx="2.5"/><path d="M3 10h18M16 14.5h2"/></svg>' };
 function ritaRumval() {
   const el = $('#rumval'); if (!el) return;
-  el.innerHTML = allaRum().map(r => `<button data-rum="${r}" role="tab" class="${r === R ? 'aktiv' : ''}">${RUM_IKON[r] || RUM_IKON.x}<span>${esc(rumNamn(r))}</span></button>`).join('');
+  el.innerHTML = allaRum().map(r => `<button data-rum="${r}" role="tab" class="${r === R ? 'aktiv' : ''}">${RUM_IKON[r] || RUM_IKON.x}<span>${esc(rumNamn(r))}</span></button>`).join('')
+    + `<button class="ny-rum" data-act="till-konton" aria-label="Lägg till konto">＋${allaRum().length === 1 ? '<span>Delat konto</span>' : ''}</button>`;
   el.classList.toggle('manga', allaRum().length > 2);
 }
 function vaxlaRum(r, rita = true) {
@@ -1475,7 +1549,9 @@ document.addEventListener('click', async e => {
   const andra = async (id, fn) => { const x = Store.get(id); if (!x) return; const { id: _, ...d } = x; fn(d); await Store.spara(Store.recs.get(id).t, id, d); };
   switch (act) {
     case 'stang': return stangArk();
-    case 'ny-tx': return oppnaArk(utgiftFormular());
+    case 'ny-tx': return oppnaArk(utgiftFormular({ lage: 'utgift' }));
+    case 'ny-ink': return oppnaArk(utgiftFormular({ lage: 'inkomst' }));
+    case 'till-konton': location.hash = '#/konton'; return;
     case 'ny-kat': return oppnaArk(katFormular());
     case 'ta-bort': await Store.tabort(el.dataset.id); if (!$('#ark').hidden) stangArk(); return rendera(true);
     case 'ta-bort-tx': await Store.tabort(aktivForm.dataset.tx); stangArk(); toast('Borttagen'); return rendera(true);
@@ -1510,8 +1586,8 @@ document.addEventListener('click', async e => {
     }
     case 'ta-bort-rum': {
       const rid = el.dataset.id;
-      if (!confirm(`Ta bort kontot "${rumNamn(rid)}" från den här telefonen?${rumInfo(rid).delad ? ' De andra i kontot behåller sin data.' : ' Datan raderas.'}`)) return;
-      if (rumInfo(rid).delad) await Synk.koppla(rid);
+      if (!confirm(`Ta bort kontot "${rumNamn(rid)}" från den här telefonen?${rumInfo(rid).delad ? ' De andra i kontot behåller sin data. Länkade utgifter i din privata del blir vanliga utgifter.' : ' Datan raderas.'}`)) return;
+      if (rumInfo(rid).delad) { if (Store.meta[kanalMeta(rid)]) await Synk.koppla(rid); }
       else await Store.putMany([...Store.recs.values()].filter(x => rumAv(x.id) === rid && !x.del).map(x => ({ ...x, d: {}, v: Store.nyV(), del: 1, dirty: 1 })));
       await Store.tabort('p:rum:' + rid);
       if (R === rid) vaxlaRum('p', false);
@@ -1557,6 +1633,8 @@ function forstaDragning(dag, manad) {
 }
 async function sparaUtgift(f, v) {
   const belopp = parseBelopp(v.belopp), kommande = !!v.kommande;
+  const valda = [...f.querySelectorAll('input[name=till]:checked')].map(x => x.value);
+  const notisTill = arDelat(R) ? (valda.length ? valda : [Store.dev]) : null;
   const upp = f.dataset.bara ? '1' : kommande ? '1' : (v.upprepa || '1');
   const notisPa = !!v.notis;
   const gammalTx = f.dataset.tx ? Store.get(f.dataset.tx) : null, gammalSerie = f.dataset.serie ? Store.get(f.dataset.serie) : null;
@@ -1565,7 +1643,7 @@ async function sparaUtgift(f, v) {
     const id = (gammalTx && (!gammalSerie || f.dataset.bara)) ? gammalTx.id : P() + 'tx:' + uuid();
     const notis = notisPa ? [v.n1, v.n2].filter(Boolean).map(tid => ({ tid })) : [];
     await Store.spara('tx', id, { datum: v.datum, belopp, kat: v.kat, text: v.text.trim(), fast: (gammalTx && id === gammalTx.id) ? gammalTx.fast || null : null,
-      kommande, betald: kommande ? !!(gammalTx && gammalTx.betald) : false, notis, notisDev: Store.dev, agare: (gammalTx && gammalTx.agare) || Store.dev });
+      kommande, betald: kommande ? !!(gammalTx && gammalTx.betald) : false, notis, notisDev: Store.dev, notisTill, agare: (gammalTx && gammalTx.agare) || Store.dev });
     if (gammalSerie && !f.dataset.bara) { const { id: _, ...sd } = gammalSerie; await Store.spara('fast', gammalSerie.id, { ...sd, aktiv: false, klar: true }); }
     return { upp, kommande, datum: v.datum };
   }
@@ -1577,7 +1655,7 @@ async function sparaUtgift(f, v) {
   const fran = periodIntervall(periodFor(forsta))[0];
   const notis = notisPa ? [{ dag: v.n1dag || 'fore', klock: v.t1 || '18:00' }, { dag: v.n2dag || 'drag', klock: v.t2 || '09:00' }] : [];
   const d = { namn: v.text.trim() || katNamn(v.kat), belopp, dragdag: dag, intervall, startmanad: Number(v.manad.slice(5)), kat: v.kat,
-    aktiv: gammalSerie ? gammalSerie.aktiv : true, fran, antal, notis, notisDev: Store.dev, agare: (gammalSerie && gammalSerie.agare) || Store.dev, klar: false };
+    aktiv: gammalSerie ? gammalSerie.aktiv : true, fran, antal, notis, notisDev: Store.dev, notisTill, agare: (gammalSerie && gammalSerie.agare) || Store.dev, klar: false };
   await Store.spara('fast', id, d);
   if (gammalSerie) {   // redan bokförda dragningar denna och kommande månader får de nya uppgifterna
     const nu = aktuellPeriod(), serie = { id, ...d }, upd = [];
@@ -1628,12 +1706,12 @@ document.addEventListener('submit', async e => {
       case 'utgiftform': {
         const { upp, kommande, datum } = await sparaUtgift(f, v);
         stangArk(); if (upp === '1') vyPeriod[R] = periodFor(datum);
-        toast(kommande ? 'Sparad som manuell betalning' : upp !== '1' ? 'Återkommande utgift sparad' : R === 'p' && arLank(v.kat) ? 'Sparad – skickad till gemensamt' : 'Sparad');
+        toast(kommande ? 'Sparad som manuell betalning' : upp !== '1' ? 'Återkommande post sparad' : R === 'p' && arLank(v.kat) ? 'Sparad – skickad till ' + rumNamn(rumAv(v.kat)) : 'Sparad');
         break;
       }
       case 'katform': {
         const id = f.dataset.id || P() + 'kat:' + uuid();
-        await Store.spara('kat', id, { namn: v.namn.trim(), typ: v.typ, budget: v.budget ? parseBelopp(v.budget) : 0, lankad: R === 'g' && v.typ === 'insattning' && !!v.lankad });
+        await Store.spara('kat', id, { namn: v.namn.trim(), typ: v.typ, budget: v.budget ? parseBelopp(v.budget) : 0, lankad: arDelat(R) && v.typ === 'insattning' && !!v.lankad });
         stangArk(); break;
       }
       case 'planform':
@@ -1688,7 +1766,8 @@ document.addEventListener('change', e => {
 document.addEventListener('input', e => {
   if (e.target.id === 'antal') { antalManader = Number(e.target.value); $('#antal-text').innerHTML = antalText(valdPeriod()); $('#summerat-inner').innerHTML = summeratInnehall(valdPeriod()); }
 });
-$('#fab').addEventListener('click', () => oppnaArk(utgiftFormular()));
+let aktuellVy = 'oversikt';
+$('#fab').addEventListener('click', () => oppnaArk(utgiftFormular({ lage: aktuellVy === 'inkomster' ? 'inkomst' : 'utgift' })));
 
 // ---------------------------------------------------------------- uppdateringar (service worker)
 function initUppdateringar() {
@@ -1715,6 +1794,9 @@ function initUppdateringar() {
   try {
     tillampaTema();
     await Store.open();
+    // Det gemensamma kontot finns bara kvar för de som redan använder det – nya användare börjar med bara Privat.
+    if (!Store.recs.has('p:rum:g') && (Store.meta.hushall || [...Store.recs.values()].some(x => rumAv(x.id) === 'g' && x.v !== V0 && !x.del && x.t !== 'medlem')))
+      await Store.spara('rum', 'p:rum:g', { namn: 'Gemensamt', delad: true, skapad: 0 });
     tillampaTema();
     ritaRumval();
     vaxlaRum(Store.meta.rum || 'p', false);
@@ -1725,6 +1807,7 @@ function initUppdateringar() {
     await Synk.init();
     initUppdateringar();
     await registreraMedlem();
+    await Notiser.fornya();
     Notiser.snart();
   } catch (e) {
     $('#vy').innerHTML = `<div class="notis varning">Appen kunde inte starta: ${esc(e.message)}</div>`;
