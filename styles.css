@@ -192,3 +192,46 @@ svg.staplar rect[data-stapel] { cursor:pointer; }
 video#skanner { width:100%; border-radius:12px; background:#000; margin:10px 0; }
 @media (min-width:700px) { .rutnat { grid-template-columns:repeat(4,1fr); } }
 [hidden] { display:none !important; }
+
+/* ---------- version 3 ---------- */
+.varn { color:#b45309; }
+#flikar a .ik { position:relative; }
+.badge { position:absolute; top:-4px; right:-12px; background:#dc2626; color:#fff; font-size:10px; font-weight:700;
+  min-width:17px; height:17px; border-radius:9px; display:inline-flex; align-items:center; justify-content:center; padding:0 4px; font-style:normal; }
+svg.ikon { width:16px; height:16px; vertical-align:-3px; color:inherit; }
+.pott-tag { display:inline-flex; align-items:center; gap:3px; margin-left:6px; padding:1px 7px 1px 5px; border-radius:9px;
+  background:#f3e8ff; color:#6b21a8; font-size:11px; font-weight:600; vertical-align:1px; }
+.pott-tag svg { width:12px; height:12px; }
+.t-lpott { background:#f3e8ff; color:#6b21a8; } .t-varn { background:#fef3c7; color:#92400e; } .t-pott { background:#f3e8ff; color:#6b21a8; }
+.betala-kort { border:2px solid #f59e0b; background:#fffbeb; }
+.betala-kort h2 { color:#92400e; display:flex; align-items:center; gap:6px; }
+.betala-kort .antal { background:#f59e0b; color:#fff; border-radius:10px; font-size:12px; padding:1px 8px; margin-left:auto; }
+.betala-kort td { border-color:#fde68a; }
+button.betald { margin-top:4px; color:#15803d; border-color:#86efac; background:#f0fdf4; font-weight:600; }
+.uppdatera-kort { border:2px solid #93c5fd; }
+.uppdatera-kort h2 { color:#1d4ed8; }
+.onskad-kort { border:2px dashed #fcd34d; }
+.onskad-rad { display:flex; align-items:center; justify-content:space-between; gap:10px; padding:6px 0; }
+.onskad-rad .knapp { min-height:38px; }
+.onskad { background:#ecfdf5; color:#065f46; border-radius:10px; padding:8px 12px; margin:-4px 0 10px; font-size:14px; display:flex; align-items:center; gap:6px; flex-wrap:wrap; }
+.onskad .liten { margin-left:auto; min-height:30px; background:#fff; }
+.person { display:flex; align-items:center; gap:10px; }
+.person > span:last-child { flex:1; min-width:0; }
+.avatar { width:32px; height:32px; border-radius:50%; background:var(--accent); color:#fff; display:inline-flex; align-items:center; justify-content:center; font-weight:700; flex-shrink:0; }
+.stapel > div.klar { background:var(--gron); }
+.potter-kort .pott { padding:10px 0; border-bottom:1px solid var(--linje); }
+.potter-kort .pott:last-child { border-bottom:none; padding-bottom:0; }
+.pott-topp { display:flex; justify-content:space-between; font-size:15px; }
+.pott-per { display:flex; flex-wrap:wrap; gap:6px; margin-top:6px; }
+.pott-per span { background:#f8fafc; border:1px solid var(--linje); border-radius:8px; padding:3px 8px; font-size:13px; }
+.lankat-kort { border-left:4px solid #f59e0b; }
+.rad3 { display:grid; grid-template-columns:62px 1fr 1fr; gap:8px; align-items:center; margin-bottom:8px; }
+.rad3 .etikett { font-size:13px; color:var(--dim); }
+.rad3 label { margin:0; display:flex; align-items:center; gap:6px; white-space:nowrap; }
+.rad3 label input { margin:0; width:64px; flex-shrink:0; }
+.rad3 label input[type=time] { width:100%; }
+input[type=datetime-local], input[type=time] { -webkit-appearance:none; appearance:none; line-height:var(--hojd); text-align:left; }
+.vaxel { margin-bottom:10px; }
+#notisfalt { background:#f8fafc; border-radius:10px; padding:10px; margin:-4px 0 12px; }
+#notisfalt .notis { margin:6px 0 0; }
+.notis-eng .rad2 { grid-template-columns:1fr; gap:0; }
